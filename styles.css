@@ -118,6 +118,11 @@ kbd { color:var(--ink); border:1px solid #536d77; padding:3px 5px; }
   font-family:"Courier New"; cursor:pointer; padding:18px 12px; transition:.2s;
 }
 .upgrade-card:hover { transform: translateY(-5px); border-color:var(--cyan); box-shadow:0 8px 24px rgba(98,247,255,.12); }
+.upgrade-card { border-color:var(--rarity-color); }
+.upgrade-card small {
+  display:block; color:var(--rarity-color); font-size:10px; letter-spacing:.18em;
+  text-transform:uppercase;
+}
 .upgrade-card strong { display:block; color:var(--cyan); margin:12px 0 8px; }
 .upgrade-card span { color:#91a8b4; font-size:11px; line-height:1.45; display:block; }
 

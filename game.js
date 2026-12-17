@@ -21,7 +21,7 @@ const ui = {
 };
 
 const keys = {};
-const mouse = { x: W / 2, y: H / 2, down: false };
+const mouse = { x: W / 2, y: H / 2 };
 let state = "menu";
 let lastTime = 0;
 let elapsed = 0;
@@ -39,6 +39,12 @@ let pickups = [];
 
 const rand = (a, b) => a + Math.random() * (b - a);
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+const BASE_FIRE_RATE = 0.18;
+const BASE_AUTO_FIRE_INTERVAL = 2.5;
+
+function autoFireInterval() {
+  return BASE_AUTO_FIRE_INTERVAL * (player.fireRate / BASE_FIRE_RATE);
+}
 
 function resetGame() {
   score = 0;
@@ -51,7 +57,7 @@ function resetGame() {
   pickups = [];
   player = {
     x: W / 2, y: H / 2, r: 10, speed: 230, health: 100, maxHealth: 100,
-    fireRate: 0.18, fireTimer: 0, damage: 24, bulletSpeed: 560,
+    fireRate: BASE_FIRE_RATE, fireTimer: BASE_AUTO_FIRE_INTERVAL, damage: 24, bulletSpeed: 560,
     multishot: 1, invincible: 0, trailClock: 0,
   };
   spawnWave();
@@ -110,7 +116,9 @@ function update(dt) {
   player.x = Math.max(18, Math.min(W - 18, player.x + dx * player.speed * dt));
   player.y = Math.max(18, Math.min(H - 18, player.y + dy * player.speed * dt));
 
-  if (mouse.down && player.fireTimer <= 0) shootPlayer();
+  if (player.fireTimer <= 0) {
+    shootPlayer();
+  }
 
   enemies.forEach(enemy => updateEnemy(enemy, dt));
   updateBullets(dt);
@@ -131,7 +139,7 @@ function shootPlayer() {
       vx: Math.cos(a) * player.bulletSpeed, vy: Math.sin(a) * player.bulletSpeed,
       r: 3, damage: player.damage, life: 1.5 });
   }
-  player.fireTimer = player.fireRate;
+  player.fireTimer = autoFireInterval();
 }
 
 function updateEnemy(e, dt) {
@@ -264,21 +272,89 @@ function completeWave() {
   showUpgrades();
 }
 
+const rarityConfig = {
+  Common: { level: 1, weight: 50, scale: 1, color: "#b8c5cc" },
+  Uncommon: { level: 2, weight: 25, scale: 1.25, color: "#62f7a8" },
+  Rare: { level: 3, weight: 15, scale: 1.5, color: "#62aaff" },
+  Epic: { level: 4, weight: 7, scale: 2, color: "#b86cff" },
+  Legendary: { level: 5, weight: 3, scale: 2.5, color: "#ffbd3d" },
+};
+
 const upgradePool = [
-  { name:"RAPID PULSE", desc:"+25% fire rate", apply:p=>p.fireRate*=.75 },
-  { name:"KINETIC BOOST", desc:"+18 movement speed", apply:p=>p.speed+=18 },
-  { name:"TWIN ARRAY", desc:"+1 projectile", apply:p=>p.multishot=Math.min(p.multishot+1,4) },
-  { name:"OVERCHARGED", desc:"+9 projectile damage", apply:p=>p.damage+=9 },
-  { name:"HULL PLATING", desc:"+25 max integrity", apply:p=>{p.maxHealth+=25;p.health=Math.min(p.maxHealth,p.health+25);} },
-  { name:"RAIL VELOCITY", desc:"+18% projectile speed", apply:p=>p.bulletSpeed*=1.18 },
+  {
+    name:"RAPID PULSE",
+    offer:(rarity)=>{
+      const percent=5*rarity.level;
+      return { desc:`-${percent}% fire interval`, apply:p=>p.fireRate*=1-percent/100 };
+    },
+  },
+  {
+    name:"KINETIC BOOST",
+    offer:(rarity)=>{
+      const amount=Math.round(18*rarity.scale);
+      return { desc:`+${amount} movement speed`, apply:p=>p.speed+=amount };
+    },
+  },
+  {
+    name:"TWIN ARRAY",
+    offer:(rarity)=>{
+      const amount=rarity.level>=5?3:rarity.level>=3?2:1;
+      return { desc:`+${amount} projectile${amount>1?"s":""}`, apply:p=>p.multishot=Math.min(p.multishot+amount,4) };
+    },
+  },
+  {
+    name:"OVERCHARGED",
+    offer:(rarity)=>{
+      const amount=Math.round(9*rarity.scale);
+      return { desc:`+${amount} projectile damage`, apply:p=>p.damage+=amount };
+    },
+  },
+  {
+    name:"HULL PLATING",
+    offer:(rarity)=>{
+      const amount=Math.round(25*rarity.scale);
+      return { desc:`+${amount} max integrity`, apply:p=>{p.maxHealth+=amount;p.health=Math.min(p.maxHealth,p.health+amount);} };
+    },
+  },
+  {
+    name:"RAIL VELOCITY",
+    offer:(rarity)=>{
+      const percent=Math.round(18*rarity.scale);
+      return { desc:`+${percent}% projectile speed`, apply:p=>p.bulletSpeed*=1+percent/100 };
+    },
+  },
 ];
+
+function rollRarity() {
+  let roll=Math.random()*Object.values(rarityConfig).reduce((sum,rarity)=>sum+rarity.weight,0);
+  for (const [name,rarity] of Object.entries(rarityConfig)) {
+    roll-=rarity.weight;
+    if (roll<=0) return { name, ...rarity };
+  }
+  return { name:"Common", ...rarityConfig.Common };
+}
+
+function weightedUpgradeOffers(count) {
+  const offers=[];
+  const usedNames=new Set();
+  while (offers.length<count) {
+    const rarity=rollRarity();
+    const available=upgradePool.filter(upgrade=>!usedNames.has(upgrade.name));
+    if (!available.length) break;
+    const upgrade=available[Math.floor(Math.random()*available.length)];
+    usedNames.add(upgrade.name);
+    offers.push({ ...upgrade.offer(rarity), name:upgrade.name, rarity });
+  }
+  return offers;
+}
 
 function showUpgrades() {
   ui.upgradeOptions.innerHTML="";
-  [...upgradePool].sort(()=>Math.random()-.5).slice(0,3).forEach(u=>{
+  weightedUpgradeOffers(3).forEach(u=>{
     const b=document.createElement("button");
-    b.className="upgrade-card";
-    b.innerHTML=`<strong>${u.name}</strong><span>${u.desc}</span>`;
+    b.className=`upgrade-card rarity-${u.rarity.name.toLowerCase()}`;
+    b.style.setProperty("--rarity-color",u.rarity.color);
+    b.innerHTML=`<small>${u.rarity.name}</small><strong>${u.name}</strong><span>${u.desc}</span>`;
     b.onclick=()=>{u.apply(player);ui.upgrades.classList.add("hidden");spawnWave();state="playing";};
     ui.upgradeOptions.appendChild(b);
   });
@@ -399,17 +475,9 @@ canvas.addEventListener("pointerdown",e=>{
   canvasPoint(e);
   if (state !== "playing" || !player) return;
 
-  mouse.down=true;
   if (typeof canvas.setPointerCapture === "function") {
     canvas.setPointerCapture(e.pointerId);
   }
-  if (player.fireTimer <= 0) shootPlayer();
-});
-window.addEventListener("pointerup",e=>{
-  mouse.down=false;
-});
-window.addEventListener("pointercancel",()=>{
-  mouse.down=false;
 });
 document.getElementById("start-button").addEventListener("click",startGame);
 document.getElementById("restart-button").addEventListener("click",()=>{ui.gameOver.classList.add("hidden");startGame();});
