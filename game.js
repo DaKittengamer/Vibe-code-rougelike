@@ -34,6 +34,7 @@ let shake = 0;
 let score = 0;
 let wave = 1;
 let depth = 1;
+let animationRunning=false;
 
 let player;
 let bullets = [];
@@ -54,10 +55,13 @@ const permanentUpgrades = [
   { id:"velocity", name:"KINETIC TUNING", desc:"+18 starting movement speed per level", baseCost:2, apply:p=>p.speed+=18*p.level },
   { id:"overclock", name:"PERMANENT OVERCLOCK", desc:"5% faster fire interval per level", baseCost:4, apply:p=>p.fireRate*=Math.pow(.95,p.level) },
   { id:"rail", name:"RAIL CALIBRATION", desc:"+10% starting projectile speed per level", baseCost:3, apply:p=>p.bulletSpeed*=Math.pow(1.1,p.level) },
+  { id:"shield", name:"PHASE SHIELD", desc:"+25 starting shield per level", baseCost:3, apply:p=>p.shieldMax+=25*p.level },
+  { id:"reduction", name:"ABLATIVE PLATING", desc:"+5% damage reduction per level", baseCost:4, apply:p=>p.damageReduction+=.05*p.level },
+  { id:"regen", name:"SELF-REPAIR", desc:"+1 health regen/sec per level", baseCost:3, apply:p=>p.healthRegen+=p.level },
 ];
 
 function defaultSave() {
-  return { tokens:0, runs:0, permanent:{ vitality:0,power:0,velocity:0,overclock:0,rail:0 } };
+  return { tokens:0, runs:0, permanent:{ vitality:0,power:0,velocity:0,overclock:0,rail:0,shield:0,reduction:0,regen:0 } };
 }
 
 function loadSave() {
@@ -175,12 +179,15 @@ function resetGame() {
   pickups = [];
   const permanent=saveData.permanent;
   const maxHealth=100+25*(permanent.vitality||0);
+  const shieldMax=25*(permanent.shield||0);
   player = {
     x: W / 2, y: H / 2, r: 10, speed: 230+18*(permanent.velocity||0),
     health:maxHealth, maxHealth,
     fireRate:BASE_FIRE_RATE*Math.pow(.95,permanent.overclock||0),
     fireTimer:BASE_AUTO_FIRE_INTERVAL, damage:24+9*(permanent.power||0), bulletSpeed:560*Math.pow(1.1,permanent.rail||0),
     multishot: 1, invincible: 0, trailClock: 0,
+    shieldMax, shield:shieldMax, damageReduction:1-Math.pow(.95,permanent.reduction||0),
+    healthRegen:permanent.regen||0,
   };
   player.fireTimer=autoFireInterval();
   spawnWave();
@@ -227,13 +234,14 @@ function startGame() {
   ui.gameOver.classList.add("hidden");
   ui.upgrades.classList.add("hidden");
   lastTime = performance.now();
-  requestAnimationFrame(loop);
+  if(!animationRunning) requestAnimationFrame(loop);
 }
 
 function update(dt) {
   elapsed += dt;
   player.invincible = Math.max(0, player.invincible - dt);
   player.fireTimer -= dt;
+  if (player.healthRegen>0) player.health=Math.min(player.maxHealth,player.health+player.healthRegen*dt);
 
   let dx = (keys.d || keys.arrowright ? 1 : 0) - (keys.a || keys.arrowleft ? 1 : 0);
   let dy = (keys.s || keys.arrowdown ? 1 : 0) - (keys.w || keys.arrowup ? 1 : 0);
@@ -356,7 +364,10 @@ function killEnemy(index) {
 
 function damagePlayer(amount) {
   if (player.invincible > 0) return;
-  player.health -= amount;
+  const reducedAmount=Math.max(0,amount*(1-player.damageReduction));
+  const shieldDamage=Math.min(player.shield,reducedAmount);
+  player.shield-=shieldDamage;
+  player.health-=reducedAmount-shieldDamage;
   player.invincible = .65;
   shake = .18;
   burst(player.x,player.y,"#ff3da8",12);
@@ -450,6 +461,27 @@ const upgradePool = [
       return { desc:`+${percent}% projectile speed`, apply:p=>p.bulletSpeed*=1+percent/100 };
     },
   },
+  {
+    name:"PHASE SHIELD",
+    offer:(rarity)=>{
+      const amount=Math.round(25*rarity.scale);
+      return { desc:`+${amount} shield capacity`, apply:p=>{p.shieldMax+=amount;p.shield+=amount;} };
+    },
+  },
+  {
+    name:"ABLATIVE PLATING",
+    offer:(rarity)=>{
+      const percent=Math.round(5*rarity.scale);
+      return { desc:`+${percent}% damage reduction`, apply:p=>p.damageReduction=1-(1-p.damageReduction)*(1-percent/100) };
+    },
+  },
+  {
+    name:"SELF-REPAIR",
+    offer:(rarity)=>{
+      const amount=(1*rarity.scale).toFixed(rarity.scale%1?".1":"0");
+      return { desc:`+${amount} health regen/sec`, apply:p=>p.healthRegen+=Number(amount) };
+    },
+  },
 ];
 
 function rollRarity() {
@@ -498,7 +530,7 @@ function endGame() {
 function updateHud() {
   if(!player) return;
   ui.health.style.width=`${Math.max(0,player.health/player.maxHealth*100)}%`;
-  ui.healthText.textContent=`${Math.ceil(player.health)} / ${player.maxHealth}`;
+  ui.healthText.textContent=`${Math.ceil(player.health)} / ${player.maxHealth}${player.shieldMax>0?` // SHIELD ${Math.ceil(player.shield)} / ${player.shieldMax}`:""}`;
   ui.score.textContent=String(score).padStart(6,"0");
   ui.depth.textContent=String(depth).padStart(2,"0");
   ui.wave.textContent=String(wave).padStart(2,"0");
@@ -572,12 +604,14 @@ function draw() {
 }
 
 function loop(time) {
+  animationRunning=true;
   if(!lastTime) lastTime=time;
   const dt=Math.min(.033,(time-lastTime)/1000||0);
   lastTime=time;
   if(state==="playing") update(dt);
   draw();
-  if(state!=="gameover") requestAnimationFrame(loop);
+  if(state==="gameover") animationRunning=false;
+  else requestAnimationFrame(loop);
 }
 
 function canvasPoint(e) {
@@ -608,6 +642,13 @@ canvas.addEventListener("pointerdown",e=>{
 });
 document.getElementById("start-button").addEventListener("click",startGame);
 document.getElementById("restart-button").addEventListener("click",()=>{ui.gameOver.classList.add("hidden");startGame();});
+document.getElementById("main-menu-button").addEventListener("click",()=>{
+  ui.gameOver.classList.add("hidden");
+  ui.start.classList.remove("hidden");
+  state="menu";
+  lastTime=0;
+  if(!animationRunning) requestAnimationFrame(loop);
+});
 document.getElementById("permanent-shop-button").addEventListener("click",openPermanentShop);
 document.getElementById("close-shop-button").addEventListener("click",closePermanentShop);
 document.getElementById("export-save-button").addEventListener("click",exportSave);
