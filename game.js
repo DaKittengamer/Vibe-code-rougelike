@@ -391,9 +391,25 @@ window.addEventListener("keydown",e=>{
   }
 });
 window.addEventListener("keyup",e=>keys[e.key.toLowerCase()]=false);
-canvas.addEventListener("mousemove",canvasPoint);
-canvas.addEventListener("mousedown",()=>mouse.down=true);
-window.addEventListener("mouseup",()=>mouse.down=false);
+canvas.addEventListener("pointermove",e=>{
+  canvasPoint(e);
+});
+canvas.addEventListener("pointerdown",e=>{
+  e.preventDefault();
+  canvasPoint(e);
+  if (state !== "playing" || !player) return;
+
+  if (e.pointerType === "touch" || e.pointerType === "pen") {
+    mouse.down=false;
+    if (player.fireTimer <= 0) shootPlayer();
+  } else {
+    mouse.down=true;
+    if (player.fireTimer <= 0) shootPlayer();
+  }
+});
+window.addEventListener("pointerup",e=>{
+  if (e.pointerType !== "touch" && e.pointerType !== "pen") mouse.down=false;
+});
 document.getElementById("start-button").addEventListener("click",startGame);
 document.getElementById("restart-button").addEventListener("click",()=>{ui.gameOver.classList.add("hidden");startGame();});
 
