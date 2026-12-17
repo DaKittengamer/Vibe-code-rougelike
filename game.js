@@ -399,16 +399,17 @@ canvas.addEventListener("pointerdown",e=>{
   canvasPoint(e);
   if (state !== "playing" || !player) return;
 
-  if (e.pointerType === "touch" || e.pointerType === "pen") {
-    mouse.down=false;
-    if (player.fireTimer <= 0) shootPlayer();
-  } else {
-    mouse.down=true;
-    if (player.fireTimer <= 0) shootPlayer();
+  mouse.down=true;
+  if (typeof canvas.setPointerCapture === "function") {
+    canvas.setPointerCapture(e.pointerId);
   }
+  if (player.fireTimer <= 0) shootPlayer();
 });
 window.addEventListener("pointerup",e=>{
-  if (e.pointerType !== "touch" && e.pointerType !== "pen") mouse.down=false;
+  mouse.down=false;
+});
+window.addEventListener("pointercancel",()=>{
+  mouse.down=false;
 });
 document.getElementById("start-button").addEventListener("click",startGame);
 document.getElementById("restart-button").addEventListener("click",()=>{ui.gameOver.classList.add("hidden");startGame();});
