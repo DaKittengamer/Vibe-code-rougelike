@@ -18,6 +18,11 @@ const ui = {
   wave: document.getElementById("wave"),
   threat: document.getElementById("threat"),
   weapon: document.getElementById("weapon-name"),
+  runCounter: document.getElementById("run-counter"),
+  tokenCount: document.getElementById("token-count"),
+  shopTokenCount: document.getElementById("shop-token-count"),
+  permanentShop: document.getElementById("permanent-shop-screen"),
+  permanentOptions: document.getElementById("permanent-upgrade-options"),
 };
 
 const keys = {};
@@ -41,6 +46,119 @@ const rand = (a, b) => a + Math.random() * (b - a);
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const BASE_FIRE_RATE = 0.18;
 const BASE_AUTO_FIRE_INTERVAL = 2.5;
+const SAVE_COOKIE = "neonDescentSave";
+
+const permanentUpgrades = [
+  { id:"vitality", name:"REINFORCED HULL", desc:"+25 starting integrity per level", baseCost:3, apply:p=>p.maxHealth+=25*p.level },
+  { id:"power", name:"PERMANENT OVERCHARGE", desc:"+9 starting projectile damage per level", baseCost:3, apply:p=>p.damage+=9*p.level },
+  { id:"velocity", name:"KINETIC TUNING", desc:"+18 starting movement speed per level", baseCost:2, apply:p=>p.speed+=18*p.level },
+  { id:"overclock", name:"PERMANENT OVERCLOCK", desc:"5% faster fire interval per level", baseCost:4, apply:p=>p.fireRate*=Math.pow(.95,p.level) },
+  { id:"rail", name:"RAIL CALIBRATION", desc:"+10% starting projectile speed per level", baseCost:3, apply:p=>p.bulletSpeed*=Math.pow(1.1,p.level) },
+];
+
+function defaultSave() {
+  return { tokens:0, runs:0, permanent:{ vitality:0,power:0,velocity:0,overclock:0,rail:0 } };
+}
+
+function loadSave() {
+  const cookie=document.cookie.split("; ").find(row=>row.startsWith(`${SAVE_COOKIE}=`));
+  if (!cookie) return defaultSave();
+  try {
+    const saved=JSON.parse(decodeURIComponent(cookie.slice(cookie.indexOf("=")+1)));
+    const defaults=defaultSave();
+    return {
+      tokens:Number.isFinite(saved.tokens)?Math.max(0,saved.tokens):0,
+      runs:Number.isFinite(saved.runs)?Math.max(0,saved.runs):0,
+      permanent:{ ...defaults.permanent, ...(saved.permanent||{}) },
+    };
+  } catch {
+    return defaultSave();
+  }
+}
+
+let saveData=loadSave();
+
+function saveProgress() {
+  document.cookie=`${SAVE_COOKIE}=${encodeURIComponent(JSON.stringify(saveData))}; max-age=31536000; path=/; SameSite=Lax`;
+  updatePersistentUi();
+}
+
+function updatePersistentUi() {
+  const run=saveData.runs||1;
+  ui.runCounter.textContent=`Bullet Hell // Run ${String(run).padStart(2,"0")}`;
+  ui.tokenCount.textContent=saveData.tokens;
+  ui.shopTokenCount.textContent=saveData.tokens;
+}
+
+function isValidSave(data) {
+  return data && Number.isFinite(data.tokens) && data.tokens>=0 &&
+    Number.isFinite(data.runs) && data.runs>=0 &&
+    data.permanent && typeof data.permanent==="object";
+}
+
+function permanentCost(upgrade) {
+  return upgrade.baseCost*(1+(saveData.permanent[upgrade.id]||0));
+}
+
+function renderPermanentShop() {
+  ui.permanentOptions.innerHTML="";
+  permanentUpgrades.forEach(upgrade=>{
+    const level=saveData.permanent[upgrade.id]||0;
+    const cost=permanentCost(upgrade);
+    const button=document.createElement("button");
+    button.className="upgrade-card permanent-card";
+    button.innerHTML=`<small>LEVEL ${level}</small><strong>${upgrade.name}</strong><span>${upgrade.desc}</span><b>${cost} TOKEN${cost===1?"":"S"}</b>`;
+    button.disabled=saveData.tokens<cost;
+    button.onclick=()=>{
+      if(saveData.tokens<cost) return;
+      saveData.tokens-=cost;
+      saveData.permanent[upgrade.id]=level+1;
+      saveProgress();
+      renderPermanentShop();
+    };
+    ui.permanentOptions.appendChild(button);
+  });
+}
+
+function openPermanentShop() {
+  renderPermanentShop();
+  ui.permanentShop.classList.remove("hidden");
+  ui.start.classList.add("hidden");
+}
+
+function closePermanentShop() {
+  ui.permanentShop.classList.add("hidden");
+  ui.start.classList.remove("hidden");
+}
+
+function exportSave() {
+  const blob=new Blob([JSON.stringify(saveData,null,2)],{type:"application/json"});
+  const url=URL.createObjectURL(blob);
+  const link=document.createElement("a");
+  link.href=url;
+  link.download="neon-descent-save.json";
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+function importSave(file) {
+  const reader=new FileReader();
+  reader.onload=()=>{
+    try {
+      const imported=JSON.parse(reader.result);
+      if(!isValidSave(imported)) throw new Error("Invalid save");
+      saveData={
+        tokens:Math.max(0,imported.tokens),
+        runs:Math.max(0,imported.runs),
+        permanent:{ ...defaultSave().permanent, ...(imported.permanent||{}) },
+      };
+      saveProgress();
+    } catch {
+      window.alert("That save file is invalid.");
+    }
+  };
+  reader.readAsText(file);
+}
 
 function autoFireInterval() {
   return BASE_AUTO_FIRE_INTERVAL * (player.fireRate / BASE_FIRE_RATE);
@@ -55,11 +173,16 @@ function resetGame() {
   enemies = [];
   particles = [];
   pickups = [];
+  const permanent=saveData.permanent;
+  const maxHealth=100+25*(permanent.vitality||0);
   player = {
-    x: W / 2, y: H / 2, r: 10, speed: 230, health: 100, maxHealth: 100,
-    fireRate: BASE_FIRE_RATE, fireTimer: BASE_AUTO_FIRE_INTERVAL, damage: 24, bulletSpeed: 560,
+    x: W / 2, y: H / 2, r: 10, speed: 230+18*(permanent.velocity||0),
+    health:maxHealth, maxHealth,
+    fireRate:BASE_FIRE_RATE*Math.pow(.95,permanent.overclock||0),
+    fireTimer:BASE_AUTO_FIRE_INTERVAL, damage:24+9*(permanent.power||0), bulletSpeed:560*Math.pow(1.1,permanent.rail||0),
     multishot: 1, invincible: 0, trailClock: 0,
   };
+  player.fireTimer=autoFireInterval();
   spawnWave();
   updateHud();
 }
@@ -87,15 +210,17 @@ function spawnWave() {
       contactTimer: 0,
     });
   }
-  if (wave % 5 === 0) {
+  if (wave % 10 === 0) {
     enemies.push({ x: W / 2, y: 55, r: 30, health: 400 + wave * 18,
       maxHealth: 400 + wave * 18, speed: 55, kind: "guardian", shootTimer: 1, angle: 0, contactTimer: 0 });
   }
-  ui.threat.textContent = wave >= 5 ? "THREAT: CRITICAL" : wave >= 3 ? "THREAT: HIGH" : "THREAT: LOW";
+  ui.threat.textContent = wave % 10 === 0 ? "THREAT: CRITICAL" : wave >= 3 ? "THREAT: HIGH" : "THREAT: LOW";
   updateHud();
 }
 
 function startGame() {
+  saveData.runs=(saveData.runs||0)+1;
+  saveProgress();
   resetGame();
   state = "playing";
   ui.start.classList.add("hidden");
@@ -265,6 +390,8 @@ function updatePickups(dt) {
 
 function completeWave() {
   state = "upgrade";
+  saveData.tokens+=(wave%10===0?5:1);
+  saveProgress();
   wave++;
   depth = wave;
   score += 1000 * wave;
@@ -481,5 +608,14 @@ canvas.addEventListener("pointerdown",e=>{
 });
 document.getElementById("start-button").addEventListener("click",startGame);
 document.getElementById("restart-button").addEventListener("click",()=>{ui.gameOver.classList.add("hidden");startGame();});
+document.getElementById("permanent-shop-button").addEventListener("click",openPermanentShop);
+document.getElementById("close-shop-button").addEventListener("click",closePermanentShop);
+document.getElementById("export-save-button").addEventListener("click",exportSave);
+document.getElementById("import-save-button").addEventListener("click",()=>document.getElementById("import-save-file").click());
+document.getElementById("import-save-file").addEventListener("change",e=>{
+  if(e.target.files[0]) importSave(e.target.files[0]);
+  e.target.value="";
+});
 
+updatePersistentUi();
 draw();

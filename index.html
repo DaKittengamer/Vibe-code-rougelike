@@ -13,12 +13,13 @@
           <span class="brand-mark">ND</span>
           <div>
             <h1>NEON DESCENT</h1>
-            <p>Bullet Hell // Run 01</p>
+            <p id="run-counter">Bullet Hell // Run 01</p>
           </div>
         </div>
         <div class="status">
           <span>DEPTH <strong id="depth">01</strong></span>
           <span>SCORE <strong id="score">000000</strong></span>
+          <span>TOKENS <strong id="token-count">0</strong></span>
         </div>
       </header>
 
@@ -32,11 +33,27 @@
             <h2>ENTER THE DESCENT</h2>
             <p>Survive the swarm. Defeat the depth guardian. Choose an upgrade after each wave.</p>
             <button id="start-button" class="primary-button">BEGIN RUN</button>
+            <button id="permanent-shop-button" class="secondary-button" type="button">PERMANENT UPGRADES</button>
+            <div class="save-controls">
+              <button id="export-save-button" type="button">EXPORT SAVE</button>
+              <button id="import-save-button" type="button">IMPORT SAVE</button>
+              <input id="import-save-file" type="file" accept=".json,application/json" hidden />
+            </div>
             <div class="controls">
               <span><kbd>WASD</kbd> Move</span>
               <span><kbd>Mouse / Tap</kbd> Aim / Auto-fire</span>
               <span><kbd>P</kbd> Pause</span>
             </div>
+          </div>
+        </div>
+
+        <div id="permanent-shop-screen" class="overlay hidden">
+          <div class="upgrade-panel permanent-panel">
+            <p class="eyebrow">DESCENT ARMORY</p>
+            <h2>PERMANENT UPGRADES</h2>
+            <p>Descent Tokens: <strong id="shop-token-count">0</strong></p>
+            <div id="permanent-upgrade-options" class="upgrade-options permanent-options"></div>
+            <button id="close-shop-button" class="secondary-button" type="button">BACK</button>
           </div>
         </div>
 

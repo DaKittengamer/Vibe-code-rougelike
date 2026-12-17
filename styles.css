@@ -125,6 +125,17 @@ kbd { color:var(--ink); border:1px solid #536d77; padding:3px 5px; }
 }
 .upgrade-card strong { display:block; color:var(--cyan); margin:12px 0 8px; }
 .upgrade-card span { color:#91a8b4; font-size:11px; line-height:1.45; display:block; }
+.secondary-button, .save-controls button {
+  margin:12px 6px 0; padding:9px 14px; border:1px solid #536d77; background:#0b1823;
+  color:var(--ink); font-family:"Courier New"; cursor:pointer;
+}
+.secondary-button:hover, .save-controls button:hover { border-color:var(--cyan); color:var(--cyan); }
+.save-controls { display:flex; justify-content:center; gap:6px; }
+.save-controls button { margin-top:8px; font-size:10px; }
+.permanent-panel { width:min(820px,92%); }
+.permanent-options { grid-template-columns:repeat(3,1fr); }
+.permanent-card b { display:block; margin-top:12px; color:var(--cyan); }
+.permanent-card:disabled { opacity:.45; cursor:not-allowed; }
 
 .pause-label {
   position:absolute; z-index:6; inset:0; place-items:center;
