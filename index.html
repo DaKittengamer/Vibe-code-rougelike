@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Neon Descent</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <main class="game-shell">
+      <header class="topbar">
+        <div class="brand">
+          <span class="brand-mark">ND</span>
+          <div>
+            <h1>NEON DESCENT</h1>
+            <p>Bullet Hell // Run 01</p>
+          </div>
+        </div>
+        <div class="status">
+          <span>DEPTH <strong id="depth">01</strong></span>
+          <span>SCORE <strong id="score">000000</strong></span>
+        </div>
+      </header>
+
+      <section class="arena-wrap">
+        <canvas id="game" width="960" height="540" aria-label="Neon Descent game arena"></canvas>
+        <div class="scanlines"></div>
+
+        <div id="start-screen" class="overlay">
+          <div class="overlay-card">
+            <p class="eyebrow">SYSTEM ONLINE</p>
+            <h2>ENTER THE DESCENT</h2>
+            <p>Survive the swarm. Defeat the depth guardian. Choose an upgrade after each wave.</p>
+            <button id="start-button" class="primary-button">BEGIN RUN</button>
+            <div class="controls">
+              <span><kbd>WASD</kbd> Move</span>
+              <span><kbd>Mouse</kbd> Aim / Fire</span>
+              <span><kbd>P</kbd> Pause</span>
+            </div>
+          </div>
+        </div>
+
+        <div id="upgrade-screen" class="overlay hidden">
+          <div class="upgrade-panel">
+            <p class="eyebrow">WAVE CLEARED</p>
+            <h2>CHOOSE AUGMENT</h2>
+            <div id="upgrade-options" class="upgrade-options"></div>
+          </div>
+        </div>
+
+        <div id="game-over" class="overlay hidden">
+          <div class="overlay-card">
+            <p class="eyebrow danger">SIGNAL LOST</p>
+            <h2>RUN TERMINATED</h2>
+            <p>Depth <strong id="final-depth">01</strong> // Score <strong id="final-score">0</strong></p>
+            <button id="restart-button" class="primary-button">REBOOT</button>
+          </div>
+        </div>
+
+        <div id="pause-label" class="pause-label hidden">PAUSED</div>
+      </section>
+
+      <footer class="hud">
+        <div class="health-block">
+          <div class="hud-label"><span>INTEGRITY</span><strong id="health-text">100 / 100</strong></div>
+          <div class="bar"><div id="health-bar" class="bar-fill health"></div></div>
+        </div>
+        <div class="hud-center">
+          <span>WAVE <strong id="wave">01</strong></span>
+          <span class="threat" id="threat">THREAT: LOW</span>
+        </div>
+        <div class="weapon-block">
+          <span>WEAPON</span>
+          <strong id="weapon-name">PULSE MK.I</strong>
+        </div>
+      </footer>
+    </main>
+    <script src="game.js"></script>
+  </body>
+</html>

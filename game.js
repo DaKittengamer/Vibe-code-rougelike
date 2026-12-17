@@ -1,0 +1,400 @@
+"use strict";
+
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+const W = canvas.width;
+const H = canvas.height;
+
+const ui = {
+  start: document.getElementById("start-screen"),
+  upgrades: document.getElementById("upgrade-screen"),
+  upgradeOptions: document.getElementById("upgrade-options"),
+  gameOver: document.getElementById("game-over"),
+  pause: document.getElementById("pause-label"),
+  health: document.getElementById("health-bar"),
+  healthText: document.getElementById("health-text"),
+  score: document.getElementById("score"),
+  depth: document.getElementById("depth"),
+  wave: document.getElementById("wave"),
+  threat: document.getElementById("threat"),
+  weapon: document.getElementById("weapon-name"),
+};
+
+const keys = {};
+const mouse = { x: W / 2, y: H / 2, down: false };
+let state = "menu";
+let lastTime = 0;
+let elapsed = 0;
+let shake = 0;
+let score = 0;
+let wave = 1;
+let depth = 1;
+
+let player;
+let bullets = [];
+let enemyBullets = [];
+let enemies = [];
+let particles = [];
+let pickups = [];
+
+const rand = (a, b) => a + Math.random() * (b - a);
+const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+
+function resetGame() {
+  score = 0;
+  wave = 1;
+  depth = 1;
+  bullets = [];
+  enemyBullets = [];
+  enemies = [];
+  particles = [];
+  pickups = [];
+  player = {
+    x: W / 2, y: H / 2, r: 10, speed: 230, health: 100, maxHealth: 100,
+    fireRate: 0.18, fireTimer: 0, damage: 24, bulletSpeed: 560,
+    multishot: 1, invincible: 0, trailClock: 0,
+  };
+  spawnWave();
+  updateHud();
+}
+
+function spawnWave() {
+  bullets = [];
+  enemyBullets = [];
+  pickups = [];
+  const count = Math.min(3 + wave * 2, 16);
+  for (let i = 0; i < count; i++) {
+    const side = i % 4;
+    let x = rand(40, W - 40);
+    let y = rand(40, H - 40);
+    if (side === 0) y = 35;
+    if (side === 1) y = H - 35;
+    if (side === 2) x = 35;
+    if (side === 3) x = W - 35;
+    const roll = Math.random();
+    enemies.push({
+      x, y, r: roll > .82 ? 18 : 13, health: (roll > .82 ? 85 : 45) + wave * 7,
+      maxHealth: (roll > .82 ? 85 : 45) + wave * 7,
+      speed: rand(35, 65) + wave * 2,
+      kind: roll > .82 ? "brute" : roll > .58 ? "shooter" : "drifter",
+      shootTimer: rand(.3, 1.5), angle: rand(0, Math.PI * 2),
+      contactTimer: 0,
+    });
+  }
+  if (wave % 5 === 0) {
+    enemies.push({ x: W / 2, y: 55, r: 30, health: 400 + wave * 18,
+      maxHealth: 400 + wave * 18, speed: 55, kind: "guardian", shootTimer: 1, angle: 0, contactTimer: 0 });
+  }
+  ui.threat.textContent = wave >= 5 ? "THREAT: CRITICAL" : wave >= 3 ? "THREAT: HIGH" : "THREAT: LOW";
+  updateHud();
+}
+
+function startGame() {
+  resetGame();
+  state = "playing";
+  ui.start.classList.add("hidden");
+  ui.gameOver.classList.add("hidden");
+  ui.upgrades.classList.add("hidden");
+  lastTime = performance.now();
+  requestAnimationFrame(loop);
+}
+
+function update(dt) {
+  elapsed += dt;
+  player.invincible = Math.max(0, player.invincible - dt);
+  player.fireTimer -= dt;
+
+  let dx = (keys.d || keys.arrowright ? 1 : 0) - (keys.a || keys.arrowleft ? 1 : 0);
+  let dy = (keys.s || keys.arrowdown ? 1 : 0) - (keys.w || keys.arrowup ? 1 : 0);
+  if (dx && dy) { dx *= Math.SQRT1_2; dy *= Math.SQRT1_2; }
+  player.x = Math.max(18, Math.min(W - 18, player.x + dx * player.speed * dt));
+  player.y = Math.max(18, Math.min(H - 18, player.y + dy * player.speed * dt));
+
+  if (mouse.down && player.fireTimer <= 0) shootPlayer();
+
+  enemies.forEach(enemy => updateEnemy(enemy, dt));
+  updateBullets(dt);
+  updateParticles(dt);
+  updatePickups(dt);
+
+  if (enemies.length === 0 && state === "playing") completeWave();
+  if (shake > 0) shake -= dt;
+}
+
+function shootPlayer() {
+  const angle = Math.atan2(mouse.y - player.y, mouse.x - player.x);
+  const count = player.multishot;
+  for (let i = 0; i < count; i++) {
+    const spread = count === 1 ? 0 : (i - (count - 1) / 2) * .16;
+    const a = angle + spread;
+    bullets.push({ x: player.x + Math.cos(a) * 14, y: player.y + Math.sin(a) * 14,
+      vx: Math.cos(a) * player.bulletSpeed, vy: Math.sin(a) * player.bulletSpeed,
+      r: 3, damage: player.damage, life: 1.5 });
+  }
+  player.fireTimer = player.fireRate;
+}
+
+function updateEnemy(e, dt) {
+  const angle = Math.atan2(player.y - e.y, player.x - e.x);
+  e.angle = angle;
+  if (e.kind === "brute") {
+    e.x += Math.cos(angle) * e.speed * .55 * dt;
+    e.y += Math.sin(angle) * e.speed * .55 * dt;
+  } else if (e.kind === "guardian") {
+    e.x += Math.cos(elapsed * .7) * e.speed * .25 * dt;
+    e.y += Math.cos(elapsed * .7) * 12 * dt;
+  } else {
+    e.x += Math.cos(angle) * e.speed * (e.kind === "shooter" ? .35 : .75) * dt;
+    e.y += Math.sin(angle) * e.speed * (e.kind === "shooter" ? .35 : .75) * dt;
+  }
+  e.shootTimer -= dt;
+  if (e.shootTimer <= 0) {
+    const interval = e.kind === "guardian" ? .42 : e.kind === "shooter" ? rand(1.1, 1.7) : rand(2.2, 3.2);
+    enemyShoot(e);
+    e.shootTimer = interval;
+  }
+  if (dist(e, player) < e.r + player.r && e.contactTimer <= 0) {
+    damagePlayer(e.kind === "brute" ? 24 : 16);
+    e.contactTimer = .8;
+  }
+  e.contactTimer -= dt;
+}
+
+function enemyShoot(e) {
+  if (e.kind === "guardian") {
+    for (let i = 0; i < 16; i++) {
+      const a = elapsed * 1.8 + i * Math.PI * 2 / 16;
+      enemyBullets.push({ x:e.x, y:e.y, vx:Math.cos(a)*155, vy:Math.sin(a)*155, r:5, life:5 });
+    }
+  } else if (e.kind === "brute") {
+    for (let i = -2; i <= 2; i++) {
+      const a = e.angle + i * .16;
+      enemyBullets.push({ x:e.x, y:e.y, vx:Math.cos(a)*190, vy:Math.sin(a)*190, r:5, life:5 });
+    }
+  } else if (e.kind === "shooter") {
+    const a = e.angle;
+    enemyBullets.push({ x:e.x, y:e.y, vx:Math.cos(a)*220, vy:Math.sin(a)*220, r:4, life:5 });
+  } else {
+    for (let i = 0; i < 3; i++) {
+      const a = e.angle + (i - 1) * .22;
+      enemyBullets.push({ x:e.x, y:e.y, vx:Math.cos(a)*150, vy:Math.sin(a)*150, r:4, life:5 });
+    }
+  }
+}
+
+function updateBullets(dt) {
+  bullets.forEach(b => { b.x += b.vx * dt; b.y += b.vy * dt; b.life -= dt; });
+  enemyBullets.forEach(b => { b.x += b.vx * dt; b.y += b.vy * dt; b.life -= dt; });
+  bullets = bullets.filter(b => b.life > 0 && b.x > -20 && b.x < W + 20 && b.y > -20 && b.y < H + 20);
+  enemyBullets = enemyBullets.filter(b => b.life > 0 && b.x > -30 && b.x < W + 30 && b.y > -30 && b.y < H + 30);
+
+  for (let bi = bullets.length - 1; bi >= 0; bi--) {
+    const b = bullets[bi];
+    for (let ei = enemies.length - 1; ei >= 0; ei--) {
+      const e = enemies[ei];
+      if (Math.hypot(b.x-e.x,b.y-e.y) < b.r + e.r) {
+        e.health -= b.damage;
+        bullets.splice(bi,1);
+        burst(b.x,b.y,"#62f7ff",5);
+        if (e.health <= 0) killEnemy(ei);
+        break;
+      }
+    }
+  }
+
+  for (let i = enemyBullets.length - 1; i >= 0; i--) {
+    const b = enemyBullets[i];
+    if (Math.hypot(b.x-player.x,b.y-player.y) < b.r + player.r) {
+      enemyBullets.splice(i,1);
+      damagePlayer(12);
+    }
+  }
+}
+
+function killEnemy(index) {
+  const e = enemies[index];
+  burst(e.x,e.y,e.kind === "guardian" ? "#ff3da8" : "#62f7ff",e.kind === "guardian" ? 35 : 15);
+  score += e.kind === "guardian" ? 5000 : e.kind === "brute" ? 800 : 400;
+  if (Math.random() < .12) pickups.push({ x:e.x,y:e.y,r:7,type:Math.random()<.7?"health":"energy",life:12 });
+  enemies.splice(index,1);
+  shake = .12;
+  updateHud();
+}
+
+function damagePlayer(amount) {
+  if (player.invincible > 0) return;
+  player.health -= amount;
+  player.invincible = .65;
+  shake = .18;
+  burst(player.x,player.y,"#ff3da8",12);
+  updateHud();
+  if (player.health <= 0) endGame();
+}
+
+function burst(x,y,color,count) {
+  for (let i=0;i<count;i++) {
+    const a=rand(0,Math.PI*2), speed=rand(30,160);
+    particles.push({x,y,vx:Math.cos(a)*speed,vy:Math.sin(a)*speed,life:rand(.2,.65),maxLife:.65,color,size:rand(1,3)});
+  }
+}
+
+function updateParticles(dt) {
+  particles.forEach(p=>{p.x+=p.vx*dt;p.y+=p.vy*dt;p.life-=dt;p.vx*=.97;p.vy*=.97;});
+  particles=particles.filter(p=>p.life>0);
+}
+
+function updatePickups(dt) {
+  pickups.forEach(p=>p.life-=dt);
+  for(let i=pickups.length-1;i>=0;i--) {
+    const p=pickups[i];
+    if(dist(p,player)<22) {
+      if(p.type==="health") player.health=Math.min(player.maxHealth,player.health+25);
+      else score+=500;
+      pickups.splice(i,1); updateHud();
+    } else if(p.life<=0) pickups.splice(i,1);
+  }
+}
+
+function completeWave() {
+  state = "upgrade";
+  wave++;
+  depth = wave;
+  score += 1000 * wave;
+  updateHud();
+  showUpgrades();
+}
+
+const upgradePool = [
+  { name:"RAPID PULSE", desc:"+25% fire rate", apply:p=>p.fireRate*=.75 },
+  { name:"KINETIC BOOST", desc:"+18 movement speed", apply:p=>p.speed+=18 },
+  { name:"TWIN ARRAY", desc:"+1 projectile", apply:p=>p.multishot=Math.min(p.multishot+1,4) },
+  { name:"OVERCHARGED", desc:"+9 projectile damage", apply:p=>p.damage+=9 },
+  { name:"HULL PLATING", desc:"+25 max integrity", apply:p=>{p.maxHealth+=25;p.health=Math.min(p.maxHealth,p.health+25);} },
+  { name:"RAIL VELOCITY", desc:"+18% projectile speed", apply:p=>p.bulletSpeed*=1.18 },
+];
+
+function showUpgrades() {
+  ui.upgradeOptions.innerHTML="";
+  [...upgradePool].sort(()=>Math.random()-.5).slice(0,3).forEach(u=>{
+    const b=document.createElement("button");
+    b.className="upgrade-card";
+    b.innerHTML=`<strong>${u.name}</strong><span>${u.desc}</span>`;
+    b.onclick=()=>{u.apply(player);ui.upgrades.classList.add("hidden");spawnWave();state="playing";};
+    ui.upgradeOptions.appendChild(b);
+  });
+  ui.upgrades.classList.remove("hidden");
+}
+
+function endGame() {
+  state="gameover";
+  document.getElementById("final-depth").textContent=String(depth).padStart(2,"0");
+  document.getElementById("final-score").textContent=score;
+  ui.gameOver.classList.remove("hidden");
+}
+
+function updateHud() {
+  if(!player) return;
+  ui.health.style.width=`${Math.max(0,player.health/player.maxHealth*100)}%`;
+  ui.healthText.textContent=`${Math.ceil(player.health)} / ${player.maxHealth}`;
+  ui.score.textContent=String(score).padStart(6,"0");
+  ui.depth.textContent=String(depth).padStart(2,"0");
+  ui.wave.textContent=String(wave).padStart(2,"0");
+  ui.weapon.textContent=player.multishot>1?`PULSE ARRAY x${player.multishot}`:"PULSE MK.I";
+}
+
+function draw() {
+  ctx.save();
+  if(shake>0) ctx.translate(rand(-5,5)*shake/.18,rand(-5,5)*shake/.18);
+  ctx.fillStyle="#08101b";
+  ctx.fillRect(-10,-10,W+20,H+20);
+
+  ctx.strokeStyle="rgba(98,247,255,.055)";
+  ctx.lineWidth=1;
+  for(let x=0;x<W;x+=48){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,H);ctx.stroke();}
+  for(let y=0;y<H;y+=48){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke();}
+
+  ctx.fillStyle="rgba(98,247,255,.08)";
+  [[40,40],[W-40,40],[40,H-40],[W-40,H-40]].forEach(([x,y])=>{
+    ctx.beginPath();ctx.arc(x,y,18,0,Math.PI*2);ctx.fill();
+  });
+
+  pickups.forEach(p=>{
+    ctx.fillStyle=p.type==="health"?"#a8ff60":"#62f7ff";
+    ctx.shadowColor=ctx.fillStyle;ctx.shadowBlur=12;
+    ctx.beginPath();ctx.arc(p.x,p.y,p.r,0,Math.PI*2);ctx.fill();ctx.shadowBlur=0;
+  });
+
+  bullets.forEach(b=>{
+    ctx.fillStyle="#62f7ff";ctx.shadowColor="#62f7ff";ctx.shadowBlur=10;
+    ctx.beginPath();ctx.arc(b.x,b.y,b.r,0,Math.PI*2);ctx.fill();
+  });
+  enemyBullets.forEach(b=>{
+    ctx.fillStyle="#ff3da8";ctx.shadowColor="#ff3da8";ctx.shadowBlur=12;
+    ctx.beginPath();ctx.arc(b.x,b.y,b.r,0,Math.PI*2);ctx.fill();
+  });
+  ctx.shadowBlur=0;
+
+  enemies.forEach(e=>{
+    ctx.save();ctx.translate(e.x,e.y);ctx.rotate(e.angle);
+    ctx.fillStyle=e.kind==="guardian"?"#ff3da8":e.kind==="brute"?"#ff8a3d":"#cf55d8";
+    ctx.shadowColor=ctx.fillStyle;ctx.shadowBlur=12;
+    ctx.beginPath();
+    if(e.kind==="guardian") {
+      for(let i=0;i<8;i++){const a=i*Math.PI/4,r=i%2?e.r*.72:e.r;ctx.lineTo(Math.cos(a)*r,Math.sin(a)*r);}
+    } else {
+      ctx.moveTo(e.r,0);ctx.lineTo(-e.r*.8,-e.r*.65);ctx.lineTo(-e.r*.45,0);ctx.lineTo(-e.r*.8,e.r*.65);
+    }
+    ctx.closePath();ctx.fill();ctx.restore();ctx.shadowBlur=0;
+    if(e.health<e.maxHealth){
+      ctx.fillStyle="#1d2c36";ctx.fillRect(e.x-e.r,e.y-e.r-9,e.r*2,3);
+      ctx.fillStyle="#ff3da8";ctx.fillRect(e.x-e.r,e.y-e.r-9,e.r*2*Math.max(0,e.health/e.maxHealth),3);
+    }
+  });
+
+  particles.forEach(p=>{
+    ctx.globalAlpha=Math.max(0,p.life/p.maxLife);ctx.fillStyle=p.color;
+    ctx.fillRect(p.x,p.y,p.size,p.size);
+  });
+  ctx.globalAlpha=1;
+
+  if(player) {
+    ctx.save();ctx.translate(player.x,player.y);
+    ctx.rotate(Math.atan2(mouse.y-player.y,mouse.x-player.x));
+    ctx.fillStyle=player.invincible>0 && Math.floor(elapsed*20)%2?"rgba(98,247,255,.35)":"#62f7ff";
+    ctx.shadowColor="#62f7ff";ctx.shadowBlur=16;
+    ctx.beginPath();ctx.moveTo(14,0);ctx.lineTo(-9,-8);ctx.lineTo(-5,0);ctx.lineTo(-9,8);ctx.closePath();ctx.fill();
+    ctx.restore();ctx.shadowBlur=0;
+  }
+  ctx.restore();
+}
+
+function loop(time) {
+  if(!lastTime) lastTime=time;
+  const dt=Math.min(.033,(time-lastTime)/1000||0);
+  lastTime=time;
+  if(state==="playing") update(dt);
+  draw();
+  if(state!=="gameover") requestAnimationFrame(loop);
+}
+
+function canvasPoint(e) {
+  const rect=canvas.getBoundingClientRect();
+  mouse.x=(e.clientX-rect.left)/rect.width*W;
+  mouse.y=(e.clientY-rect.top)/rect.height*H;
+}
+
+window.addEventListener("keydown",e=>{
+  keys[e.key.toLowerCase()]=true;
+  if(e.key.toLowerCase()==="p" && (state==="playing"||state==="paused")) {
+    state=state==="playing"?"paused":"playing";
+    ui.pause.classList.toggle("hidden",state==="playing");
+  }
+});
+window.addEventListener("keyup",e=>keys[e.key.toLowerCase()]=false);
+canvas.addEventListener("mousemove",canvasPoint);
+canvas.addEventListener("mousedown",()=>mouse.down=true);
+window.addEventListener("mouseup",()=>mouse.down=false);
+document.getElementById("start-button").addEventListener("click",startGame);
+document.getElementById("restart-button").addEventListener("click",()=>{ui.gameOver.classList.add("hidden");startGame();});
+
+draw();
