@@ -51,9 +51,9 @@ const SAVE_COOKIE = "neonDescentSave";
 
 const permanentUpgrades = [
   { id:"vitality", name:"REINFORCED HULL", desc:"+25 starting integrity per level", baseCost:3, apply:p=>p.maxHealth+=25*p.level },
-  { id:"power", name:"PERMANENT OVERCHARGE", desc:"+9 starting projectile damage per level", baseCost:3, apply:p=>p.damage+=9*p.level },
+  { id:"power", name:"PRESTIGE OVERCHARGE", desc:"+9 starting projectile damage per level", baseCost:3, apply:p=>p.damage+=9*p.level },
   { id:"velocity", name:"KINETIC TUNING", desc:"+18 starting movement speed per level", baseCost:2, apply:p=>p.speed+=18*p.level },
-  { id:"overclock", name:"PERMANENT OVERCLOCK", desc:"5% faster fire interval per level", baseCost:4, apply:p=>p.fireRate*=Math.pow(.95,p.level) },
+  { id:"overclock", name:"PRESTIGE OVERCLOCK", desc:"5% faster fire interval per level", baseCost:4, apply:p=>p.fireRate*=Math.pow(.95,p.level) },
   { id:"rail", name:"RAIL CALIBRATION", desc:"+10% starting projectile speed per level", baseCost:3, apply:p=>p.bulletSpeed*=Math.pow(1.1,p.level) },
   { id:"shield", name:"PHASE SHIELD", desc:"+25 starting shield per level", baseCost:3, apply:p=>p.shieldMax+=25*p.level },
   { id:"reduction", name:"ABLATIVE PLATING", desc:"+5% damage reduction per level", baseCost:4, apply:p=>p.damageReduction+=.05*p.level },
@@ -262,8 +262,26 @@ function update(dt) {
   if (shake > 0) shake -= dt;
 }
 
+function nearestEnemy() {
+  let nearest = null;
+  let nearestDistance = Infinity;
+  enemies.forEach(enemy=>{
+    const enemyDistance = dist(enemy, player);
+    if (enemyDistance < nearestDistance) {
+      nearest = enemy;
+      nearestDistance = enemyDistance;
+    }
+  });
+  return nearest;
+}
+
 function shootPlayer() {
-  const angle = Math.atan2(mouse.y - player.y, mouse.x - player.x);
+  const target = nearestEnemy();
+  if (!target) {
+    player.fireTimer = autoFireInterval();
+    return;
+  }
+  const angle = Math.atan2(target.y - player.y, target.x - player.x);
   const count = player.multishot;
   for (let i = 0; i < count; i++) {
     const spread = count === 1 ? 0 : (i - (count - 1) / 2) * .16;
@@ -593,8 +611,12 @@ function draw() {
   ctx.globalAlpha=1;
 
   if(player) {
+    const target = nearestEnemy();
+    const aimAngle = target
+      ? Math.atan2(target.y-player.y,target.x-player.x)
+      : Math.atan2(mouse.y-player.y,mouse.x-player.x);
     ctx.save();ctx.translate(player.x,player.y);
-    ctx.rotate(Math.atan2(mouse.y-player.y,mouse.x-player.x));
+    ctx.rotate(aimAngle);
     ctx.fillStyle=player.invincible>0 && Math.floor(elapsed*20)%2?"rgba(98,247,255,.35)":"#62f7ff";
     ctx.shadowColor="#62f7ff";ctx.shadowBlur=16;
     ctx.beginPath();ctx.moveTo(14,0);ctx.lineTo(-9,-8);ctx.lineTo(-5,0);ctx.lineTo(-9,8);ctx.closePath();ctx.fill();
